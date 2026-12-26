@@ -26,8 +26,8 @@ washer_watcher:
 
   # List of persons to notify about washer events
   persons:
-    - name: louie                    # Person's name (for reference)
-      notify: mobile_app_iphone_28  # Notification service to use
+    - name: anna                     # Person's name (for reference)
+      notify: mobile_app_phone_a  # Notification service to use
       washer_start_enabled: true     # Enable cycle start notifications
       washer_end_enabled: true       # Enable cycle end notifications
       washer_prediction_enabled: true # Enable prediction notifications
@@ -67,8 +67,8 @@ disher_watcher:
 
   # List of persons to notify about dishwasher events
   persons:
-    - name: louie                      # Person's name (for reference)
-      notify: mobile_app_iphone_28    # Notification service to use
+    - name: anna                       # Person's name (for reference)
+      notify: mobile_app_phone_a    # Notification service to use
       disher_start_enabled: true       # Enable cycle start notifications
       disher_end_enabled: true         # Enable cycle end notifications
       disher_prediction_enabled: true  # Enable prediction notifications

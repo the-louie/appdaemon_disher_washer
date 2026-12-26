@@ -41,8 +41,8 @@ washer_watcher:
   class: WasherWatcher
   washer_entity: sensor.washer_power
   persons:
-    - name: louie
-      notify: mobile_app_iphone_28
+    - name: anna
+      notify: mobile_app_phone_a
 
 # Dishwasher Configuration
 disher_watcher:
@@ -50,8 +50,8 @@ disher_watcher:
   class: DisherWatcher
   disher_entity: sensor.disher_power
   persons:
-    - name: louie
-      notify: mobile_app_iphone_28
+    - name: anna
+      notify: mobile_app_phone_a
 ```
 
 ### Advanced Configuration
@@ -76,8 +76,8 @@ washer_watcher:
 
   # Notifications
   persons:
-    - name: louie
-      notify: mobile_app_iphone_28
+    - name: anna
+      notify: mobile_app_phone_a
     - name: spouse
       notify: notify.telegram
 
@@ -102,8 +102,8 @@ disher_watcher:
 
   # Notifications
   persons:
-    - name: louie
-      notify: mobile_app_iphone_28
+    - name: anna
+      notify: mobile_app_phone_a
     - name: spouse
       notify: notify.telegram
 ```
