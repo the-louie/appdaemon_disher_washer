@@ -56,6 +56,7 @@ disher_watcher:
   stable_idle_time: 900        # Silence that ends a short run (seconds): longer than its drying
   stable_idle_time_long: 1620  # The same for a run longer than long_run_after
   long_run_after: 4800         # Seconds of work that make a run a long one
+  state_file: /conf/disher_run.json  # A run that goes on survives a restart of AppDaemon
   min_cycle_duration: 480      # Minimum cycle duration (8 minutes - shorter for disher)
   cooldown_time: 600           # Cooldown between cycles (10 minutes - shorter for disher)
 

@@ -33,6 +33,9 @@ from collections import deque
 import statistics
 from pathlib import Path
 SHORTEST_WORK_S = 2400  # the shortest programme works for 46 minutes before it dries
+SAVE_EVERY_S = 60
+SHORT_STOP_S = 300  # a restart: too short to matter for a silence of 13 minutes or more
+FORGET_AFTER_S = 3 * 3600  # away for longer than this, and the saved run says nothing about now
 
 
 class DisherWatcher(hass.Hass):
@@ -112,6 +115,12 @@ class DisherWatcher(hass.Hass):
             self.cycle_validation_score = 0
             self.adaptive_idle_threshold = self.idle_threshold
             self.adaptive_active_threshold = self.active_threshold
+
+            # The run goes on after a restart of AppDaemon
+            self.state_file = self.args.get("state_file", "/conf/disher_run.json")
+            self.last_saved = None
+            self.save_failed = False
+            self.load_run()
 
             # Double stop detection
             self.false_stop_cooldown = 600  # 10 minutes (shorter)
@@ -236,6 +245,7 @@ class DisherWatcher(hass.Hass):
                 return
 
             self.process_power_reading(power)
+            self.save_run()
 
         except (ValueError, TypeError) as e:
             self.log(f"Error processing power reading '{new}': {e}", level="ERROR")
@@ -252,6 +262,7 @@ class DisherWatcher(hass.Hass):
                 try:
                     power_float = float(power)
                     self.process_power_reading(power_float)
+                    self.save_run()
                 except (ValueError, TypeError) as e:
                     self.log(f"Error converting power reading '{power}' to float: {e}", level="ERROR")
         except Exception as e:
@@ -321,6 +332,52 @@ class DisherWatcher(hass.Hass):
             if high_readings >= 4:  # Fewer high readings required
                 self.cycle_validation_score += 2
         return self.cycle_validation_score >= 6  # Lower threshold
+
+    def save_run(self):
+        """What a restart must not forget. Called at each reading, writes at a change and once a minute in a run."""
+        now = time.time()
+        run = (self.cycle_active, self.last_cycle_end_time)
+        if self.last_saved and self.last_saved[0] == run and (
+                not self.cycle_active or now - self.last_saved[1] < SAVE_EVERY_S):
+            return
+        self.last_saved = (run, now)
+        data = {"seen": now, "start": self.cycle_start_time if self.cycle_active else None,
+                "work": self.last_active_time if self.cycle_active else None, "ended": self.last_cycle_end_time}
+        try:
+            with open(f"{self.state_file}.tmp", "w", encoding="utf-8") as f:
+                json.dump(data, f)
+            os.replace(f"{self.state_file}.tmp", self.state_file)
+            self.save_failed = False
+        except OSError as e:
+            if not self.save_failed:  # once, not every minute
+                self.log(f"Can't save the run, a restart will forget it: {e}", level="WARNING")
+            self.save_failed = True
+
+    def load_run(self):
+        """Take up the run that went on when AppDaemon stopped."""
+        now = time.time()
+        try:
+            with open(self.state_file, encoding="utf-8") as f:
+                data = json.load(f)
+            seen, start, work, ended = (None if data[k] is None else float(data[k])
+                                        for k in ("seen", "start", "work", "ended"))
+            if not 0 <= now - seen <= FORGET_AFTER_S:
+                return
+            if ended is not None and ended <= seen:
+                self.last_cycle_end_time = ended
+            if start is None:
+                return
+            if not start <= work <= seen:
+                raise ValueError("the times are in the wrong order")
+        except FileNotFoundError:
+            return
+        except (OSError, ValueError, TypeError, KeyError) as e:  # cut off, or edited wrong
+            self.log(f"Can't read the saved run, starting without it: {e!r}", level="WARNING")
+            return
+        self.cycle_active, self.cycle_start_time, self.last_active_time = True, start, work
+        if now - seen >= SHORT_STOP_S:
+            self.away_since = seen  # we saw nothing since then, and that isn't silence from the machine
+        self.log(f"The run that began {(now - start) / 60:.0f} minutes ago goes on after a restart")
 
     def plug_away(self):
         """No readings: that isn't silence from the machine."""
