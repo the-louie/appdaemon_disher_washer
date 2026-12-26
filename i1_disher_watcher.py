@@ -32,6 +32,8 @@ from datetime import datetime, timedelta
 from collections import deque
 import statistics
 from pathlib import Path
+SHORTEST_WORK_S = 2400  # the shortest programme works for 46 minutes before it dries
+
 
 class DisherWatcher(hass.Hass):
     """
@@ -332,13 +334,15 @@ class DisherWatcher(hass.Hass):
 
     def idle_time_needed(self):
         """How long the silence after the last work lasts in a finished run of this length."""
-        long_run = self.last_active_time - self.cycle_start_time >= self.long_run_after
-        return self.stable_idle_time_long if long_run else self.stable_idle_time
+        work = self.last_active_time - self.cycle_start_time
+        if work < SHORTEST_WORK_S or work >= self.long_run_after:
+            return self.stable_idle_time_long  # no programme ends so early: a door is open, or we came in halfway
+        return self.stable_idle_time
 
     def is_last_burst(self):
         """Work again after a silence nearly as long as the drying: the machine empties itself, and is done."""
-        if self.last_active_time - self.cycle_start_time < 2400:
-            return False  # the shortest programme works for 46 minutes: the door was open
+        if self.last_active_time - self.cycle_start_time < SHORTEST_WORK_S:
+            return False  # the door was open
         return time.time() - self.last_active_time >= 0.85 * self.idle_time_needed()
 
     def validate_cycle_end(self, power):
@@ -400,7 +404,7 @@ class DisherWatcher(hass.Hass):
                 self.cycle_started()
 
             # Update active time if running
-            elif self.cycle_active and power > self.adaptive_active_threshold:
+            elif self.cycle_active and power > self.active_threshold:
                 if self.is_last_burst():
                     self.cycle_ended()
                     return
