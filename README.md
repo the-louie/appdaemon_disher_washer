@@ -141,12 +141,23 @@ A dishwasher cycle is considered started when:
 
 #### Cycle End Detection
 
-A dishwasher cycle is considered ended when:
-1. Power drops to `idle_threshold` or below
-2. Stays idle for as long as it dries: `stable_idle_time` (15 minutes), or `stable_idle_time_long` (27 minutes) when it has worked for `long_run_after` (80 minutes) or more. The short burst when it empties itself after the drying ends the run at once
-3. **Double stop protection**: Ignores false stops within 10 minutes
-4. Minimum cycle duration met (8 minutes minimum)
-5. No recent high power readings
+The machine is silent while it dries, about 13 minutes in a short programme and 23.5 in a normal one, and
+then empties itself in one burst of a few seconds. The cycle has ended:
+
+- at that burst, when it comes after a silence nearly as long as the drying, or
+- after `stable_idle_time` (900 s) of silence, or `stable_idle_time_long` (1620 s) when the work before it
+  lasted longer than `long_run_after` (4800 s), or less than 40 minutes, when no programme ends.
+
+Time without readings from the plug is not silence.
+
+Limits: a door open for 13 minutes or more, between minute 40 and 80, looks like the end of a short run.
+
+#### Restarts
+
+A cycle that goes on is saved in `state_file` (`/conf/disher_run.json`) once a minute and taken up again
+after a restart of AppDaemon, up to 3 hours later. Such a cycle is not added to the historical data.
+If the door is opened or closed around the time AppDaemon is stopped, and is open for several minutes, the end can be
+told too early, and then once more.
 
 #### Double Stop Protection
 
@@ -300,6 +311,7 @@ Example:
 - `i1_disher_watcher.py` - Main dishwasher AppDaemon app
 - `config.yaml` - Configuration example for both appliances
 - `washer_historical_cycles.json` - Historical washer cycle data (ML)
+- `disher_run.json` - The dishwasher cycle that goes on, so that a restart does not forget it
 - `disher_historical_cycles.json` - Historical dishwasher cycle data (ML)
 
 ## License

@@ -23,6 +23,7 @@ from brief pauses during the cycle and false stops.
 
 import appdaemon.plugins.hass.hassapi as hass
 
+import contextlib
 import irisone_bus
 import notification_policy as policy
 import json
@@ -36,6 +37,7 @@ SHORTEST_WORK_S = 2400  # the shortest programme works for 46 minutes before it 
 SAVE_EVERY_S = 60
 SHORT_STOP_S = 300  # a restart: too short to matter for a silence of 13 minutes or more
 FORGET_AFTER_S = 3 * 3600  # away for longer than this, and the saved run says nothing about now
+CLOCK_BACK_S = 300  # the clock may have been set back a little since the file was written
 
 
 class DisherWatcher(hass.Hass):
@@ -118,7 +120,7 @@ class DisherWatcher(hass.Hass):
 
             # The run goes on after a restart of AppDaemon
             self.state_file = self.args.get("state_file", "/conf/disher_run.json")
-            self.last_saved = None
+            self.last_saved = None  # (what, when) of the last try to write
             self.save_failed = False
             self.load_run()
 
@@ -337,9 +339,10 @@ class DisherWatcher(hass.Hass):
         """What a restart must not forget. Called at each reading, writes at a change and once a minute in a run."""
         now = time.time()
         run = (self.cycle_active, self.last_cycle_end_time)
-        if self.last_saved and self.last_saved[0] == run and (
-                not self.cycle_active or now - self.last_saved[1] < SAVE_EVERY_S):
-            return
+        if self.last_saved and self.last_saved[0] == run:
+            again = self.cycle_active or self.save_failed  # a failed write is tried again, also between runs
+            if not again or abs(now - self.last_saved[1]) < SAVE_EVERY_S:
+                return
         self.last_saved = (run, now)
         data = {"seen": now, "start": self.cycle_start_time if self.cycle_active else None,
                 "work": self.last_active_time if self.cycle_active else None, "ended": self.last_cycle_end_time}
@@ -352,6 +355,9 @@ class DisherWatcher(hass.Hass):
             if not self.save_failed:  # once, not every minute
                 self.log(f"Can't save the run, a restart will forget it: {e}", level="WARNING")
             self.save_failed = True
+            if not self.cycle_active:  # an old file would say that the run still goes on
+                with contextlib.suppress(OSError):
+                    Path(self.state_file).unlink(missing_ok=True)
 
     def load_run(self):
         """Take up the run that went on when AppDaemon stopped."""
@@ -361,7 +367,9 @@ class DisherWatcher(hass.Hass):
                 data = json.load(f)
             seen, start, work, ended = (None if data[k] is None else float(data[k])
                                         for k in ("seen", "start", "work", "ended"))
-            if not 0 <= now - seen <= FORGET_AFTER_S:
+            if not -CLOCK_BACK_S <= now - seen <= FORGET_AFTER_S:
+                if start is not None:
+                    self.log(f"The saved run is not used, it was last seen {(now - seen) / 3600:.1f} hours ago (limit 3)")
                 return
             if ended is not None and ended <= seen:
                 self.last_cycle_end_time = ended
@@ -371,7 +379,7 @@ class DisherWatcher(hass.Hass):
                 raise ValueError("the times are in the wrong order")
         except FileNotFoundError:
             return
-        except (OSError, ValueError, TypeError, KeyError) as e:  # cut off, or edited wrong
+        except (OSError, ValueError, TypeError, KeyError, OverflowError) as e:  # cut off, or edited wrong
             self.log(f"Can't read the saved run, starting without it: {e!r}", level="WARNING")
             return
         self.cycle_active, self.cycle_start_time, self.last_active_time = True, start, work
@@ -447,7 +455,7 @@ class DisherWatcher(hass.Hass):
             # Update current cycle data for ML
             self.update_current_cycle_data(power)
 
-            if len(self.power_history) < 4:
+            if len(self.power_history) < 4 and not self.cycle_active:  # active: the run goes on after a restart
                 return
 
             # Cooldown after cycle end
@@ -509,6 +517,7 @@ class DisherWatcher(hass.Hass):
             message = f"🍽️ Dishwasher cycle started at {cycle_time}"
 
             self.log(f"Cycle START detected at {cycle_time} (power: {self.current_power:.1f}W)")
+            self.save_run()  # before the message: a stop here may lose it, but never doubles it
             self.send_notifications(message, "disher_start")
 
         except Exception as e:
@@ -534,7 +543,8 @@ class DisherWatcher(hass.Hass):
             self.false_stop_count = 0
 
             self.cycle_active = False
-            end_time = time.time()
+            end_time = self.last_cycle_end_time = time.time()
+            self.save_run()  # before the message: a stop here may lose it, but never doubles it
             cycle_time = self._wall(end_time).strftime("%H:%M")
 
             # Calculate cycle duration
@@ -568,7 +578,6 @@ class DisherWatcher(hass.Hass):
                 "heating_detected": False,
                 "high_spin_detected": False
             }
-            self.last_cycle_end_time = time.time()
 
         except Exception as e:
             self.log(f"Error in cycle_ended: {e}", level="ERROR")
