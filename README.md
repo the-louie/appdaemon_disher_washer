@@ -96,7 +96,9 @@ disher_watcher:
   # Timing parameters
   check_interval: 30           # Check frequency (seconds)
   trend_window: 10             # Readings for trend analysis
-  stable_idle_time: 600        # Idle time before cycle end (10 minutes - shorter for disher)
+  stable_idle_time: 900        # Silence that ends a short run (seconds)
+  stable_idle_time_long: 1620  # Silence that ends a run longer than long_run_after
+  long_run_after: 4800         # Seconds of work that make a run a long one
   min_cycle_duration: 480      # Minimum cycle duration (8 minutes - shorter for disher)
   cooldown_time: 600           # Cooldown between cycles (10 minutes - shorter for disher)
 
@@ -141,7 +143,7 @@ A dishwasher cycle is considered started when:
 
 A dishwasher cycle is considered ended when:
 1. Power drops to `idle_threshold` or below
-2. Stays idle for `stable_idle_time` (default: 10 minutes) - **SHORTER TIME**
+2. Stays idle for as long as it dries: `stable_idle_time` (15 minutes), or `stable_idle_time_long` (27 minutes) when it has worked for `long_run_after` (80 minutes) or more. The short burst when it empties itself after the drying ends the run at once
 3. **Double stop protection**: Ignores false stops within 10 minutes
 4. Minimum cycle duration met (8 minutes minimum)
 5. No recent high power readings

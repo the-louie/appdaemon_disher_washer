@@ -85,7 +85,12 @@ class DisherWatcher(hass.Hass):
                     f"trend_window {trend_window} is below the 6 readings the "
                     f"validation scoring inspects; using {self.trend_window}",
                     level="WARNING")
-            self.stable_idle_time = self.args.get("stable_idle_time", 600)  # seconds (10 minutes - shorter for disher)
+            self.stable_idle_time = self.args.get("stable_idle_time", 900)  # seconds, a short run
+            # The machine is silent while it dries, about 13 minutes in the short programme and
+            # 23.5 in the normal one. Then it empties itself in one burst of a few seconds, and
+            # that is the end. The plug often misses the burst, so the silence alone must do too.
+            self.long_run_after = self.args.get("long_run_after", 4800)  # seconds, between the two programmes
+            self.stable_idle_time_long = self.args.get("stable_idle_time_long", 1620)  # seconds, a normal run
             self.min_cycle_duration = self.args.get("min_cycle_duration", 480)  # 8 minutes minimum
             self.max_power_threshold = self.args.get("max_power_threshold", 6.0)  # watts (higher for end detection)
             self.cooldown_time = self.args.get("cooldown_time", 600)  # 10 minutes cooldown
@@ -311,6 +316,18 @@ class DisherWatcher(hass.Hass):
                 self.cycle_validation_score += 2
         return self.cycle_validation_score >= 6  # Lower threshold
 
+    def idle_time_needed(self):
+        """How long the silence after the last work lasts in a finished run of this length."""
+        long_run = self.last_active_time - self.cycle_start_time >= self.long_run_after
+        return self.stable_idle_time_long if long_run else self.stable_idle_time
+
+    def is_last_burst(self):
+        """Work again after a silence nearly as long as the drying: the machine empties itself, and is done."""
+        now = time.time()
+        if now - self.cycle_start_time < 1800:  # nobody is done that early: the door was open
+            return False
+        return now - self.last_active_time >= 0.85 * self.idle_time_needed()
+
     def validate_cycle_end(self, power):
         """Validate cycle end with double stop protection"""
         if not self.cycle_active:
@@ -320,13 +337,9 @@ class DisherWatcher(hass.Hass):
         if self.stable_idle_start is None:
             self.stable_idle_start = time.time()
             return False
-        idle_duration = time.time() - self.stable_idle_start
-        if idle_duration < self.stable_idle_time:
-            return False
         if self.last_active_time is None:
             return False
-        time_since_active = time.time() - self.last_active_time
-        if time_since_active < self.stable_idle_time:
+        if time.time() - self.last_active_time < self.idle_time_needed():
             return False
         if self.cycle_start_time:
             cycle_duration = time.time() - self.cycle_start_time
@@ -374,6 +387,9 @@ class DisherWatcher(hass.Hass):
 
             # Update active time if running
             elif self.cycle_active and power > self.adaptive_active_threshold:
+                if self.is_last_burst():
+                    self.cycle_ended()
+                    return
                 self.last_active_time = time.time()
                 if self.stable_idle_start:
                     self.stable_idle_start = None

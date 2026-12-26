@@ -53,7 +53,9 @@ disher_watcher:
   # Timing parameters
   check_interval: 30           # How often to check power (seconds)
   trend_window: 10             # Number of readings to keep for trend analysis
-  stable_idle_time: 600        # How long to be idle before considering cycle ended (10 minutes - shorter for disher)
+  stable_idle_time: 900        # Silence that ends a short run (seconds): longer than its drying
+  stable_idle_time_long: 1620  # The same for a run longer than long_run_after
+  long_run_after: 4800         # Seconds of work that make a run a long one
   min_cycle_duration: 480      # Minimum cycle duration (8 minutes - shorter for disher)
   cooldown_time: 600           # Cooldown between cycles (10 minutes - shorter for disher)
 
