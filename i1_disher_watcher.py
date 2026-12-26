@@ -105,6 +105,7 @@ class DisherWatcher(hass.Hass):
             self.cycle_start_time = None
             self.last_active_time = None
             self.stable_idle_start = None
+            self.away_since = None  # the plug gives no readings since then
             self.last_cycle_end_time = None
             self.cycle_validation_score = 0
             self.adaptive_idle_threshold = self.idle_threshold
@@ -218,7 +219,8 @@ class DisherWatcher(hass.Hass):
     def on_power_change(self, entity, attribute, old, new, kwargs):
         """Handle power reading changes"""
         try:
-            if new is None or new == "unavailable":
+            if new in (None, "unavailable", "unknown"):
+                self.plug_away()
                 return
 
             power = float(new)
@@ -242,7 +244,9 @@ class DisherWatcher(hass.Hass):
         """Periodic power check (fallback)"""
         try:
             power = self.get_state(self.disher_entity)
-            if power is not None and power != "unavailable":
+            if power in (None, "unavailable", "unknown"):
+                self.plug_away()
+            else:
                 try:
                     power_float = float(power)
                     self.process_power_reading(power_float)
@@ -316,6 +320,16 @@ class DisherWatcher(hass.Hass):
                 self.cycle_validation_score += 2
         return self.cycle_validation_score >= 6  # Lower threshold
 
+    def plug_away(self):
+        """No readings: that isn't silence from the machine."""
+        if self.away_since is None:
+            self.away_since = time.time()
+
+    def plug_back(self):
+        if self.away_since is not None and self.last_active_time is not None:
+            self.last_active_time += time.time() - self.away_since
+        self.away_since = None
+
     def idle_time_needed(self):
         """How long the silence after the last work lasts in a finished run of this length."""
         long_run = self.last_active_time - self.cycle_start_time >= self.long_run_after
@@ -323,10 +337,9 @@ class DisherWatcher(hass.Hass):
 
     def is_last_burst(self):
         """Work again after a silence nearly as long as the drying: the machine empties itself, and is done."""
-        now = time.time()
-        if now - self.cycle_start_time < 1800:  # nobody is done that early: the door was open
-            return False
-        return now - self.last_active_time >= 0.85 * self.idle_time_needed()
+        if self.last_active_time - self.cycle_start_time < 2400:
+            return False  # the shortest programme works for 46 minutes: the door was open
+        return time.time() - self.last_active_time >= 0.85 * self.idle_time_needed()
 
     def validate_cycle_end(self, power):
         """Validate cycle end with double stop protection"""
@@ -364,6 +377,7 @@ class DisherWatcher(hass.Hass):
     def process_power_reading(self, power):
         """Process a power reading and detect cycle changes"""
         try:
+            self.plug_back()
             self.current_power = power
             self.power_history.append(power)
             self.recent_power_pattern.append(power)
